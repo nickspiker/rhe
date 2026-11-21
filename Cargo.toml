@@ -15,7 +15,6 @@ exclude = [
     "data/en_freq.txt",
     "data/cmudict.dict",
     "data/brown_corpus.txt.zst",
-    "data/*.py",
     "tutor_debug.log",
     "target/*",
 ]
@@ -62,6 +61,10 @@ windows = { version = "0.58", features = ["Win32_Foundation", "Win32_UI_Input_Ke
 
 [[bin]]
 name = "gen_briefs"
+required-features = ["lang-en"]
+
+[[bin]]
+name = "gen_ride_alongs"
 required-features = ["lang-en"]
 
 [dev-dependencies]
