@@ -13,7 +13,7 @@
 //!
 //! # For `cargo install rhe` users
 //!
-//! Cargo builds locally with no signing infrastructure (no private key, no `sign-after-build.sh`), so the resulting binary has no trailer. Verification recognises the missing trailer and returns `Ok(None)` instead of failing — `rhe verify` reports "unsigned" and startup continues normally. You're trusting your own build at that point, the same way you would for any other `cargo install`-ed crate.
+//! Cargo builds locally with no signing infrastructure (no private key, no signing step), so the resulting binary has no trailer. Verification recognises the missing trailer and returns `Ok(None)` instead of failing — startup logs an "unsigned build" line and continues normally. You're trusting your own build at that point, the same way you would for any other `cargo install`-ed crate.
 //!
 //! To produce a signed binary as a contributor:
 //!
@@ -25,7 +25,7 @@
 
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 
-/// Trailer magic appended after the 64-byte signature so the verifier can distinguish a signed binary (cargo build → sign-after-build.sh) from an unsigned cargo-install build whose last 64 bytes are arbitrary section data. Versioned so the format can evolve without ambiguity.
+/// Trailer magic appended after the 64-byte signature so the verifier can distinguish a signed binary (cargo build → `rhe-signature-signer`, as `build-release.sh` does) from an unsigned cargo-install build whose last 64 bytes are arbitrary section data. Versioned so the format can evolve without ambiguity.
 pub const SIGNATURE_TRAILER: &[u8; 8] = b"RHESIGV1";
 const TRAILER_LEN: usize = 64 + 8;
 
@@ -40,7 +40,7 @@ pub const AUTHOR_PUBKEY: [u8; 32] = [
 /// Three-way result of self-verification:
 /// - `Ok(Some(sig_hex))` — binary carries the trailer and the signature verifies against `AUTHOR_PUBKEY`. Hex-encoded signature returned for logging.
 /// - `Ok(None)` — binary has no trailer (cargo install or local unsigned build). Caller should continue without complaint.
-/// - `Err(msg)` — trailer present but signature is invalid: tampered, corrupted, or signed by a different key. Caller should refuse to launch.
+/// - `Err(msg)` — trailer present but signature is invalid: tampered, corrupted, or signed by a different key. `main` reports the error and continues (the check is informational, not gating).
 pub fn verify_binary_hash() -> Result<Option<String>, String> {
     let exe_path =
         std::env::current_exe().map_err(|e| format!("Failed to get executable path: {}", e))?;
@@ -49,7 +49,7 @@ pub fn verify_binary_hash() -> Result<Option<String>, String> {
         std::fs::read(&exe_path).map_err(|e| format!("Failed to read executable: {}", e))?;
 
     // No trailer → unsigned binary. Common case for `cargo install rhe` and local
-    // `cargo build` runs that didn't go through sign-after-build.sh.
+    // `cargo build` runs that were not signed with `rhe-signature-signer`.
     if exe_data.len() < TRAILER_LEN
         || &exe_data[exe_data.len() - SIGNATURE_TRAILER.len()..] != SIGNATURE_TRAILER
     {

@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- **`gen_ride_alongs` is a Rust binary**: `cargo run --release --bin gen_ride_alongs [ROOT]` replaces `scripts/gen_ride_alongs.py`, with the same output. It lists the relatives of an auto-assigned brief word that can ride on the harder fingers of that brief's chord.
+
+### Removed
+- **Python**: `data/five_key_analysis.py` and `data/syllable_table.py`, one-off analyses of a superseded layout.
+
+## 0.1.6 (2026-07-07)
+
+### Added
+- **Live preview**: a word typed by phonemes appears in the focused application as it is built. After each phoneme (or phoneme undo) the engine emits only the changed tail; releasing the word key adds the trailing space.
+- **Tutor Ctrl+V**: pastes the system clipboard as the drill source, starting at the first line.
+- **Compass cardinals pinned as briefs**: north, south, east, west.
+
+### Changed
+- **Tutor opens at once**: the window no longer waits for the first Wikipedia fetch; the text arrives as an event when the article lands.
+
 ## 0.1.5 — 2026-05-17
 
 ### Changed

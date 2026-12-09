@@ -33,11 +33,11 @@ pinky  ring  middle  index     index  middle  ring  pinky  [thumb]
 
 - **Left hand**: 4 fingers = 15 vowel chords
 - **Right hand**: 4 fingers + thumb (spacebar) = 24 consonant chords
-- **Word key** (left ⌘): held during phoneme input, release commits the word
+- **Word key** (left ⌘ on macOS, left Alt on Linux, left Win on Windows): held during phoneme input, release commits the word
 
-The thumb (spacebar) is the 5th bit for the right hand — it
-distinguishes voiced from unvoiced consonants. Same finger position,
-add thumb = voiced pair: T/D, S/Z, K/G, P/B, F/V, etc.
+The thumb (spacebar) is the 5th bit for the right hand. Same finger
+position, add thumb = a second consonant: T/N, S/V, D/NG, R/G, etc.
+The pairs are placed by frequency, not by voicing (see Consonants).
 
 ## Modes
 
@@ -52,6 +52,14 @@ commit.
 
 The engine looks up the phoneme sequence in a 135,000-word
 pronunciation dictionary and emits the correctly spelled word.
+
+The word is typed into the focused application as you go (live
+preview): after each phoneme the engine works out what the buffer
+spells so far (the dictionary word if the sequence is one, otherwise
+the per-phoneme spelling, or IPA in IPA mode) and emits only the
+changed tail. `K` shows "k", `K AE` shows "ka", `K AE T` snaps to
+"cat". Releasing the word key adds the trailing space. Undoing a
+phoneme shrinks or re-spells the word the same way.
 
 ### Roll mode (word key not held)
 
@@ -204,7 +212,7 @@ right/write) use right-lead = more common instead of the difficulty
 ranking, because both fingers in a symmetric pair are the same and
 thus equally hard.
 
-Curated in [`src/ordered_briefs_data.rs`](src/ordered_briefs_data.rs).
+Curated in [`src/layout/en/ordered_briefs.rs`](src/layout/en/ordered_briefs.rs).
 Each entry claims its chord slot — unordered briefs can't assign
 to a claimed slot, so there's always one canonical word mapping
 per chord. Every `gen_briefs` run also emits
@@ -216,6 +224,17 @@ Tutor display: when the target is an ordered brief, the cell for
 the first-down key renders at full brightness and the rest of the
 target keys dim to the dot colour. The brighter cell is the
 "press this one first" hint, no extra steps needed.
+
+### Homophone toggle
+
+A word typed by phonemes comes out as the most frequent spelling of
+its sound. When that sound has more than one spelling in the
+dictionary, the next chord can change it: with the word key up, press
+right middle + ring + pinky + thumb (no left-hand key) and release.
+The word just typed is replaced by the next spelling, in descending
+frequency order, wrapping back to the first (after `to`: its other
+spellings in turn, then `to` again). Any other chord drops the toggle.
+Not available in IPA mode.
 
 ### Compound families (similar word → similar chord)
 
@@ -251,7 +270,7 @@ Same family  → similar chord, single-finger modifier  (compound families)
 
 Both trade some chord-slot economy for memorability. Once the prefix → finger map is in muscle memory, `anything` reads as "thing with the any-finger added", not a separate brief to memorize. New families are cheap to add: pick a base chord and the prefix modifiers are already wired.
 
-Curated alongside ordered briefs in [`src/layout/ordered_briefs.rs`](src/layout/ordered_briefs.rs); `gen_briefs` reserves the family slots so unordered briefs can't claim them.
+Curated alongside ordered briefs in [`src/layout/en/ordered_briefs.rs`](src/layout/en/ordered_briefs.rs); `gen_briefs` reserves the family slots so unordered briefs can't claim them.
 
 ## Consonants
 
@@ -355,8 +374,9 @@ coverage. Zero finger movement.
 ## Architecture
 
 ```
-IOHIDManager (macOS)        raw key events (1 per state change, no repeats)
+CGEventTap (macOS)          key events; only rhe's keys are grabbed, repeats dropped
 evdev grab (Linux)          — pre-xkb scancodes, layout-independent
+rdev grab (Windows)           low-level keyboard hook
         │
   State machine             word held → per-hand firing
         │                   word not held → all-zero firing (rolls)
@@ -370,6 +390,7 @@ evdev grab (Linux)          — pre-xkb scancodes, layout-independent
                               user's active xkb layout (Dvorak/Colemak/…)
                             — Ctrl+Shift+U <hex> Enter fallback for chars
                               outside the active layout (IPA, emoji)
+ SendInput (Windows)          Unicode codepoints, any active layout
 ```
 
 Purely event-driven. No polling, no timers, no key repeat. One
@@ -378,11 +399,36 @@ physical key change = one event = one state machine transition.
 ## Running
 
 ```
-cargo run --release                         full engine (tray icon on macOS + Linux)
+cargo run --release                         full engine (tray icon on macOS, Linux, Windows)
 cargo run --bin gen_briefs                  regenerate roll assignments
+cargo run --release --bin gen_ride_alongs   list free morphological ride-alongs for ordered briefs
 cargo run --release --bin frequency-scan    sample a corpus, write codepoint frequencies
 cargo test                                  verify everything
 ```
+
+`rhe` takes no subcommands or arguments: running it starts the engine
+and the tray icon.
+
+English is the default language. A te reo Māori layout is selected at
+compile time (exactly one language per build):
+
+```
+cargo install rhe                                            English
+cargo install rhe --features lang-mri --no-default-features  Māori
+```
+
+The Māori build needs no dictionary (its spelling is 1:1 with its
+phonemes), and its symbol layout is still a stub.
+
+The English build needs two data files that are too large for the
+crates.io package: `cmudict.dict` (the CMU pronouncing dictionary) and
+`en_freq.txt` (word frequencies). The Brown Corpus
+(`brown_corpus.txt.zst`) is fetched the same way the first time it is
+used. Each file is looked for in `$RHE_DATA_DIR`, then
+`$XDG_CACHE_HOME/rhe` (or `~/.cache/rhe`), then `./data` (a source
+checkout has all three there), and is otherwise downloaded once into
+the cache directory. With no copy and no network, rhe stops with a
+message naming the file.
 
 The interactive tutor opens from the tray icon's right-click menu
 ("Tutor") — no separate CLI subcommand. Three built-in text sources
@@ -390,7 +436,7 @@ are picked from that menu:
 
 - **Tutor** — random Wikipedia article extracts, fetched on demand and prefetched while you drill. Reloads every time you click the item.
 - **Test Text** — a short curated set of sentences that exercises every drill mode (phoneme, brief, suffix, number, symbol). Same content every time, useful for sanity checks.
-- **Brown Corpus** — the Brown University Standard Corpus of Present-Day American English: ~1M words across 500 documents from 1961, the classic baseline NLP corpus. Bundled (zstd-compressed) so it works offline.
+- **Brown Corpus** — the Brown University Standard Corpus of Present-Day American English: ~1M words across 500 documents from 1961, the classic baseline NLP corpus. Zstd-compressed, in `data/` of a source checkout; a crates.io install downloads it once into the cache, after which it works offline.
 
 Two additional ways to load your own text into the drill (no menu
 needed, just focus the tutor window):
@@ -416,7 +462,7 @@ Restart macOS. The caps lock indicator (blue arrow HUD) will no
 longer appear, and caps lock responds instantly without the
 built-in delay.
 
-`rhe run` shows a menu bar item with a right-click menu: mode toggle
+`rhe` shows a menu bar item with a right-click menu: mode toggle
 (`rhe` ↔ `keyboard`), fallback toggle (`Autospell` ↔ `IPA`), and
 `Exit`. Tapping Caps Lock toggles rhe/keyboard mode. OS caps lock
 is fully suppressed — rhe strips the alpha-shift flag from every
@@ -441,7 +487,7 @@ sudo modprobe -r uinput && sudo modprobe uinput
 Log out and back in (or `newgrp input`) for the group change to
 apply.
 
-`rhe run` shows a tray icon (StatusNotifierItem) with a right-click
+`rhe` shows a tray icon (StatusNotifierItem) with a right-click
 menu: mode toggle (`rhe` ↔ `keyboard`), fallback toggle
 (`Autospell` ↔ `IPA`), and `Exit`. The tray works out of the box on
 KDE, XFCE, Cinnamon, and MATE; on GNOME, install and enable
@@ -463,6 +509,21 @@ sequence which looks like keyboard gibberish in terminals (`Ctrl+U`
 set `RHE_UNICODE_FALLBACK=off` to drop unmapped chars silently
 instead of using the Ctrl+Shift+U path.
 
+### Windows
+
+Keys are grabbed with a low-level keyboard hook (rdev) and text is
+injected with `SendInput` as Unicode, so any active keyboard layout
+works. The left Win key is the word key; it still reaches the OS, so
+Win shortcuts keep working. Caps Lock never reaches the OS: a solo
+press toggles rhe/keyboard mode. Esc quits rhe, and so does Caps+Esc.
+The tray icon carries the same menu as on Linux.
+
+### Debug log
+
+Set `RHE_LOG=1` to write a timestamped line for every chord-key event,
+drill step and engine emission to `tutor.log` in the current
+directory (`RHE_LOG_PATH` picks another file).
+
 ## Roadmap
 
 Done:
@@ -483,7 +544,7 @@ Done:
 - **Brief generator** — `gen_briefs` with stemming, proper-noun
   exclusion, and a unified greedy pass ranking candidate words by
   `frequency × (phonemes - 1)` against slots sorted by ergonomic
-  effort. Writes `src/preferences/briefs_data.rs`.
+  effort. Writes `src/layout/en/briefs.rs`.
 - **Curated candidates file** — `data/brief_candidates.txt` is the
   editable source of truth for which words get briefs. Each line
   carries inline auto-reasons in its comment column: suffix
@@ -517,7 +578,7 @@ Done:
   unreachable-homophone allocations (peace/piece, weather/whether,
   cell/sell, led/lead, role/roll, site/sight) so the lower-freq
   member is typeable at all, and the spelled-number bundle for
-  one/won. Curated in `src/layout/ordered_briefs.rs`; the tutor
+  one/won. Curated in `src/layout/en/ordered_briefs.rs`; the tutor
   brightens the first-down cell so the ordering is obvious at a
   glance.
 - **Compound family pattern** — `thing` and its prefix compounds
@@ -538,13 +599,13 @@ Done:
   for Latin output in the user's active layout (Dvorak/Colemak/any),
   with `Ctrl+Shift+U <hex> Enter` fallback for IPA and other unicode
   not representable in the current keymap.
-- **Linux `rhe run`** — full engine on Linux (evdev grab + uinput
+- **Linux engine** — full engine on Linux (evdev grab + uinput
   injection). Solo Caps Lock press toggles rhe enabled/disabled,
   Caps+Esc quits. Esc alone passes thru to the focused app.
 - **Cross-platform tray menu** — StatusNotifierItem on Linux / native
   NSStatusItem on macOS via `tray-icon`. Right-click for mode toggle
   (rhe ↔ keyboard), fallback toggle (Autospell ↔ IPA), and exit.
-  Fully event-driven — the tao event loop sleeps until a menu click
+  Fully event-driven: the winit event loop sleeps until a menu click
   or a solo-Caps proxy nudge fires. Caps-lock LED tracks mode on
   macOS (off = rhe, on = keyboard); Linux uses the tray icon's color
   since xkb fights direct LED writes.
@@ -552,8 +613,8 @@ Done:
   via the MediaWiki random-article API, double-buffered: one batch
   serves the current drill while the next prefetches in the
   background, so wraparounds swap instantly. Strips brackets,
-  parentheticals, non-ASCII; falls back to bundled Alice in
-  Wonderland if offline. Random starting sentence each run.
+  parentheticals, non-ASCII; falls back to the Brown Corpus if the
+  fetch fails. Random starting sentence each run.
 - **Drag-and-drop custom text** — drop any UTF-8 `.txt` file on the
   tutor window to switch the drill source to that file's lines.
   Capped at 16 MiB per drop so an accidental log-file drop can't OOM
@@ -596,8 +657,9 @@ Done:
   left-dominant. `CURRENT` in `src/layout/keyboard.rs` picks the
   active one at compile time; the rest of the engine is agnostic.
 - **Repository reorg** — user-tunable mappings live under
-  `src/layout/` (chords, keyboard, briefs, ordered_briefs,
-  suffixes, numbers, number_forms); GUI + drill state under
+  `src/layout/`: per language in `en/` and `mri/` (chords, briefs,
+  ordered_briefs, suffixes, number_forms, symbols), shared at the
+  top (keyboard, numbers, effort); GUI + drill state under
   `src/tutor/` (drill, wiki, ui/compositor + ui/drawing +
   ui/text_rasterizing + ui/theme). Single `theme.rs` is the source
   of truth for every colour. Brief loader and phoneme-dictionary
@@ -623,7 +685,7 @@ Short-term:
   chord slots by ergonomic cost (finger count + tendon-conflict
   skip patterns), and (c) match value-ranked words to cost-ranked
   slots pairwise rather than bit-order.
-- **Runtime layout switching** — `CURRENT` in `layout.rs` is
+- **Runtime layout switching** — `CURRENT` in `src/layout/keyboard.rs` is
   compile-time; expose a tray-menu picker (or config file) so
   users can swap between the six bundled layouts without
   recompiling.
